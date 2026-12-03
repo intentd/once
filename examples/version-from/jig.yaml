@@ -1,0 +1,98 @@
+# once with --version-from: the task runs again when its files change, not
+# when the pods are replaced. The "migration files" are a ConfigMap, so
+# nothing is built. Run it with jig (github.com/intentd/jig):
+#
+#   jig run examples/version-from
+name: once-version-from
+description: The task runs once; a restart with the same files skips it; new files run it once more
+
+steps:
+  - name: deploy
+    apply:
+      - path: ./migrations-v1.yaml
+        description: one migration
+      - path: ./shop.yaml
+        description: shop, three replicas, the task tied to /migrations
+    wait:
+      - kind: Deployment
+        name: shop
+        namespace: files
+        ready: true
+        timeout: 180s
+
+  - name: restart, same files
+    commands:
+      - run: kubectl -n files rollout restart deployment/shop
+    wait:
+      - kind: Deployment
+        name: shop
+        namespace: files
+        ready: true
+        timeout: 180s
+
+  - name: new files, then restart
+    apply:
+      - path: ./migrations-v2.yaml
+        description: a second migration
+    restart:
+      - kind: Deployment
+        name: shop
+        namespace: files
+    wait:
+      - kind: Deployment
+        name: shop
+        namespace: files
+        ready: true
+        timeout: 180s
+
+checks:
+  - name: the task ran once
+    after: deploy
+    kubectl:
+      logs:
+        - labelSelector: app=shop
+          namespace: files
+          container: migrate
+          countLines: migrating the shop database
+          equals: "1"
+
+  - name: new pods, the same files, so it was skipped
+    after: restart, same files
+    kubectl:
+      logs:
+        - labelSelector: app=shop
+          namespace: files
+          container: migrate
+          countLines: migrating the shop database
+          equals: "0"
+
+  - name: new files, so it ran once more
+    after: new files, then restart
+    kubectl:
+      logs:
+        - labelSelector: app=shop
+          namespace: files
+          container: migrate
+          countLines: migrating the shop database
+          equals: "1"
+
+  - name: the claim is for the new files
+    after: new files, then restart
+    kubectl:
+      get:
+        - kind: Lease
+          name: once-migrate
+          namespace: files
+          match:
+            metadata:
+              annotations:
+                once.intentd.dev/state: done
+                once.intentd.dev/version: ${ value.startsWith("files-") }
+
+onFailure:
+  kubectl:
+    logs:
+      - labelSelector: app=shop
+        namespace: files
+        container: migrate
+        since: 5m

@@ -1,0 +1,68 @@
+# Your app, with once added, for a cluster where pods get no permissions:
+# the once service keeps the claims, and the pods call it with --url. There
+# is no Role here; the pods use their namespace's default service account.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: shop
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      initContainers:
+        # 1. Copy the once binary in, from its published image.
+        - name: once
+          image: ghcr.io/intentd/once:0.1.0
+          command:
+            - /once
+            - copy
+            - /once-bin/once
+          volumeMounts:
+            - name: once-bin
+              mountPath: /once-bin
+        # 2. Run the task through the once service: one pod runs it, the
+        #    others wait.
+        - name: migrate
+          image: busybox:1.37
+          command:
+            - /once-bin/once
+            - run
+            - --name
+            - migrate
+            - --url
+            - http://once.once-system
+            - --
+            - sh
+            - -c
+            - echo "migrating the shop database"; sleep 5; echo "migration finished"
+          volumeMounts:
+            - name: once-bin
+              mountPath: /once-bin
+      containers:
+        - name: shop
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - mkdir -p /www && echo "shop is up" > /www/index.html && exec httpd -f -p 8080 -h /www
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+      volumes:
+        - name: once-bin
+          emptyDir: {}

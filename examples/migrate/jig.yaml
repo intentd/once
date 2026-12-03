@@ -1,0 +1,69 @@
+# once, working: three replicas of an app start together, and their
+# migration runs once. Nothing else runs in the cluster: each pod keeps its
+# own claim. Nothing is built either: the pods use the published once image.
+# Run it with jig (github.com/intentd/jig):
+#
+#   jig run examples/migrate
+name: once-migrate
+description: Three replicas start; the migration runs once, through once
+
+steps:
+  - name: deploy
+    apply:
+      - path: ./shop.yaml
+        description: shop, three replicas, the migration through once
+    wait:
+      - kind: Deployment
+        name: shop
+        namespace: default
+        ready: true
+        timeout: 180s
+
+checks:
+  - name: all three replicas started
+    resources:
+      - kind: Deployment
+        name: shop
+        namespace: default
+        ready: true
+
+  - name: the migration ran once, not three times
+    kubectl:
+      logs:
+        - labelSelector: app=shop
+          namespace: default
+          container: migrate
+          countLines: migrating the shop database
+          equals: "1"
+
+  - name: the other two waited, then went on
+    kubectl:
+      logs:
+        - labelSelector: app=shop
+          namespace: default
+          container: migrate
+          countLines:
+            - ": waiting"
+            - is done already
+          equals: "2"
+
+  - name: the claim says done
+    kubectl:
+      get:
+        - kind: Lease
+          name: once-migrate
+          namespace: default
+          match:
+            metadata:
+              labels:
+                app.kubernetes.io/managed-by: once
+              annotations:
+                once.intentd.dev/state: done
+
+onFailure:
+  kubectl:
+    logs:
+      - labelSelector: app=shop
+        namespace: default
+        container: migrate
+        since: 5m

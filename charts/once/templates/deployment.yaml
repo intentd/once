@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "once.fullname" . }}
+  labels:
+    {{- include "once.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "once.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "once.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "once.fullname" . }}
+      # once reads no Service variables, and Kubernetes' ONCE_PORT=tcp://…
+      # (from this chart's own Service) is not a port.
+      enableServiceLinks: false
+      containers:
+        - name: once
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --ttl={{ .Values.ttl }}
+            - --max-wait={{ .Values.maxWait }}
+            {{- with .Values.audiences }}
+            - --audiences={{ join "," . }}
+            {{- end }}
+            {{- with .Values.namespaces }}
+            - --namespaces={{ join "," . }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 1111
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

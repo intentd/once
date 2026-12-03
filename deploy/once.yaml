@@ -1,0 +1,125 @@
+# once in its own namespace: the service, and what it may do. It keeps
+# claims as Leases in each caller's namespace, and asks Kubernetes who a
+# caller's token belongs to (TokenReview).
+#
+#   kubectl apply -f https://raw.githubusercontent.com/intentd/once/main/deploy/once.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: once-system
+  labels:
+    app.kubernetes.io/name: once
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: once
+  namespace: once-system
+  labels:
+    app.kubernetes.io/name: once
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: once
+  labels:
+    app.kubernetes.io/name: once
+rules:
+  - apiGroups:
+      - coordination.k8s.io
+    resources:
+      - leases
+    verbs:
+      - get
+      - create
+      - update
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - create
+  - apiGroups:
+      - authentication.k8s.io
+    resources:
+      - tokenreviews
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: once
+  labels:
+    app.kubernetes.io/name: once
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: once
+subjects:
+  - kind: ServiceAccount
+    name: once
+    namespace: once-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: once
+  namespace: once-system
+  labels:
+    app.kubernetes.io/name: once
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: once
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: once
+    spec:
+      serviceAccountName: once
+      enableServiceLinks: false
+      containers:
+        - name: once
+          image: ghcr.io/intentd/once:0.1.0
+          args:
+            - serve
+          ports:
+            - name: http
+              containerPort: 1111
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: once
+  namespace: once-system
+  labels:
+    app.kubernetes.io/name: once
+spec:
+  selector:
+    app.kubernetes.io/name: once
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

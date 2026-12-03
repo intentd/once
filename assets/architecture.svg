@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" role="img" aria-label="How once works: replicas start, a Kubernetes Lease picks one to run the task, the others wait, then all replicas start">
+  <style>
+    text { font-family: ui-sans-serif, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; text-anchor: middle; }
+    .box { fill: #F5F8FE; stroke: #C9D6F2; stroke-width: 1.5; }
+    .lease { fill: #FFFFFF; stroke: #326CE5; stroke-width: 2; }
+    .winner { fill: #326CE5; }
+    .waiting { fill: #F5F8FE; stroke: #326CE5; stroke-width: 2; stroke-dasharray: 6 4; }
+    .title { fill: #14213D; font-size: 17px; font-weight: 700; }
+    .sub { fill: #5B6475; font-size: 12.5px; }
+    .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+    .on-winner { fill: #FFFFFF; }
+    .badge { fill: #FFFFFF; fill-opacity: 0.22; }
+    .badge-wait { fill: #326CE5; fill-opacity: 0.12; }
+    .badge-text { font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
+    .arrow { stroke: #8A94A6; stroke-width: 1.5; fill: none; }
+    .head { fill: #8A94A6; }
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #111827; stroke: #2A3550; }
+      .lease { fill: #0B1220; stroke: #6E9BF5; }
+      .winner { fill: #2C5BC4; }
+      .waiting { fill: #111827; stroke: #6E9BF5; }
+      .title { fill: #F0F3F6; }
+      .sub { fill: #A3ACBA; }
+      .badge-wait { fill: #6E9BF5; fill-opacity: 0.18; }
+      .arrow { stroke: #5B6475; }
+      .head { fill: #5B6475; }
+    }
+  </style>
+
+  <!-- 1. Every replica starts, and runs once in its init container -->
+  <rect class="box" x="20" y="16" width="680" height="64" rx="10"/>
+  <text class="title" x="360" y="44">Replicas start</text>
+  <text class="sub" x="360" y="64">each one runs <tspan class="code">once</tspan> in an init container</text>
+
+  <path class="arrow" d="M360 82 V104"/><path class="head" d="M354 102 L360 112 L366 102 Z"/>
+
+  <!-- 2. The Lease: one claim, one winner -->
+  <rect class="lease" x="20" y="114" width="680" height="64" rx="10"/>
+  <text class="title" x="360" y="142">Kubernetes Lease</text>
+  <text class="sub" x="360" y="162">every replica claims it; Kubernetes accepts exactly one</text>
+
+  <path class="arrow" d="M190 180 V202"/><path class="head" d="M184 200 L190 210 L196 200 Z"/>
+  <path class="arrow" d="M530 180 V202"/><path class="head" d="M524 200 L530 210 L536 200 Z"/>
+
+  <!-- 3a. The winner runs the task -->
+  <rect class="winner" x="20" y="212" width="336" height="112" rx="10"/>
+  <rect class="badge" x="153" y="226" width="70" height="22" rx="11"/>
+  <text class="badge-text on-winner" x="188" y="241">WINNER</text>
+  <text class="title on-winner" x="188" y="276">Pod A</text>
+  <text class="sub on-winner" x="188" y="298">runs the task, checking in as it goes</text>
+
+  <!-- 3b. The others wait -->
+  <rect class="waiting" x="364" y="212" width="336" height="112" rx="10"/>
+  <rect class="badge-wait" x="492" y="226" width="80" height="22" rx="11"/>
+  <text class="badge-text title" x="532" y="241" style="font-size:11px">WAITING</text>
+  <text class="title" x="532" y="276">Pods B–E</text>
+  <text class="sub" x="532" y="298">wait until it is done</text>
+
+  <path class="arrow" d="M190 326 V348"/><path class="head" d="M184 346 L190 356 L196 346 Z"/>
+  <path class="arrow" d="M530 326 V348"/><path class="head" d="M524 346 L530 356 L536 346 Z"/>
+
+  <!-- 4. Done: everyone starts -->
+  <rect class="box" x="20" y="358" width="680" height="64" rx="10"/>
+  <text class="title" x="360" y="386">All replicas start</text>
+  <text class="sub" x="360" y="406">the next restart, or the next replica, finds it done and skips it</text>
+</svg>

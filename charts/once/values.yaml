@@ -1,0 +1,38 @@
+# How many copies of once run. Each is stateless: claims live in Leases.
+replicaCount: 2
+
+image:
+  repository: ghcr.io/intentd/once
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# How long a running claim lasts without a check-in from its pod. The pod
+# checks in every third of this.
+ttl: 30s
+
+# The longest a waiting pod's request is held open.
+maxWait: 2m
+
+# Audiences a caller's token must be issued for. Empty: the API server's,
+# which every pod's default token has.
+audiences: []
+
+# The only namespaces once serves. Empty: every namespace. Set, once may
+# keep claims and read pods only there, and refuses callers from anywhere
+# else.
+namespaces: []
+
+service:
+  port: 80
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

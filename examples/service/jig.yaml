@@ -1,0 +1,102 @@
+# The once service, working: its chart installed in once-system, and three
+# replicas of an app that has no permissions of its own. They call the
+# service; it keeps the claims, and the task runs once. Nothing is built:
+# the chart comes from this repository, the image from its release.
+#
+#   jig run examples/service
+name: once-service
+description: The once service from its chart; three replicas with no permissions; the task runs once
+
+steps:
+  - name: install once
+    helm:
+      chart: ../../charts/once
+      release: once
+      namespace: once-system
+      createNamespace: true
+      values:
+        image:
+          tag: 0.1.0
+      wait:
+        - kind: Deployment
+          name: once
+          namespace: once-system
+          ready: true
+          timeout: 120s
+
+  - name: deploy shop
+    apply:
+      - path: ./shop.yaml
+        description: shop, three replicas calling the once service
+    wait:
+      - kind: Deployment
+        name: shop
+        namespace: shop
+        ready: true
+        timeout: 180s
+
+checks:
+  - name: shop's pods have no permissions of their own
+    after: deploy shop
+    kubectl:
+      auth:
+        - verb: get
+          resource: leases
+          namespace: shop
+          as: system:serviceaccount:shop:default
+          equals: "no"
+
+  - name: all three replicas started
+    after: deploy shop
+    resources:
+      - kind: Deployment
+        name: shop
+        namespace: shop
+        ready: true
+
+  - name: the task ran once, not three times
+    after: deploy shop
+    kubectl:
+      logs:
+        - labelSelector: app=shop
+          namespace: shop
+          container: migrate
+          countLines: migrating the shop database
+          equals: "1"
+
+  - name: the other two waited, then went on
+    after: deploy shop
+    kubectl:
+      logs:
+        - labelSelector: app=shop
+          namespace: shop
+          container: migrate
+          countLines:
+            - ": waiting"
+            - is done already
+          equals: "2"
+
+  - name: the service keeps the claim, in shop's namespace
+    after: deploy shop
+    kubectl:
+      get:
+        - kind: Lease
+          name: once-migrate
+          namespace: shop
+          match:
+            metadata:
+              labels:
+                app.kubernetes.io/managed-by: once
+              annotations:
+                once.intentd.dev/state: done
+
+onFailure:
+  kubectl:
+    logs:
+      - labelSelector: app.kubernetes.io/name=once
+        namespace: once-system
+        since: 5m
+      - labelSelector: app=shop
+        namespace: shop
+        container: migrate
+        since: 5m

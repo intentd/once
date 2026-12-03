@@ -1,0 +1,109 @@
+# Your app, with once added: its task runs again when /migrations changes,
+# not when the image does. Each pod keeps its own claim with the small Role.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: shop
+  namespace: files
+---
+# The smallest Role once runs with: its claims (Leases), nothing else. The
+# version comes from /migrations, not the pod's images, so no pods get; and
+# with --no-events there is no history to write. Only in this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: once
+  namespace: files
+rules:
+  - apiGroups:
+      - coordination.k8s.io
+    resources:
+      - leases
+    verbs:
+      - get
+      - create
+      - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shop-once
+  namespace: files
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: once
+subjects:
+  - kind: ServiceAccount
+    name: shop
+    namespace: files
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: files
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      serviceAccountName: shop
+      initContainers:
+        # 1. Copy the once binary in, from its published image.
+        - name: once
+          image: ghcr.io/intentd/once:0.1.0
+          command:
+            - /once
+            - copy
+            - /once-bin/once
+          volumeMounts:
+            - name: once-bin
+              mountPath: /once-bin
+        # 2. Run the task through it: one pod runs it, the others wait. The
+        #    "migration" here is a line in the log and a few seconds of work;
+        #    yours would be your app's image and its migrate command.
+        - name: migrate
+          image: busybox:1.37
+          command:
+            - /once-bin/once
+            - run
+            - --name
+            - migrate
+            - --version-from
+            - /migrations
+            - --no-events
+            - --
+            - sh
+            - -c
+            - echo "migrating the shop database"; ls /migrations; sleep 3; echo "migration finished"
+          volumeMounts:
+            - name: once-bin
+              mountPath: /once-bin
+            - name: migrations
+              mountPath: /migrations
+      containers:
+        # The app: a page that says it is up.
+        - name: shop
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - mkdir -p /www && echo "shop is up" > /www/index.html && exec httpd -f -p 8080 -h /www
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+      volumes:
+        - name: once-bin
+          emptyDir: {}
+        - name: migrations
+          configMap:
+            name: shop-migrations

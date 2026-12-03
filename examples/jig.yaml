@@ -1,0 +1,13 @@
+# The examples as one suite, on one cluster: this jig only imports, so it
+# lends its cluster to each. Each example keeps to its own namespace, so they
+# don't meet: migrate in default, version-from in files, service in shop
+# and once-system.
+#
+#   jig run examples
+name: once-examples
+description: once's examples, run as one suite on one cluster
+
+imports:
+  - ./migrate/jig.yaml
+  - ./version-from/jig.yaml
+  - ./service/jig.yaml

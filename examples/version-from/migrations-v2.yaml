@@ -1,0 +1,10 @@
+# The same ConfigMap with a migration added: the files changed, the images
+# didn't.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-migrations
+  namespace: files
+data:
+  001_users.sql: create table users (id int);
+  002_orders.sql: create table orders (id int);

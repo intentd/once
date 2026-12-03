@@ -1,0 +1,14 @@
+# The namespace this example runs in, and the "migration files", as a
+# ConfigMap: the pods mount it at /migrations.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: files
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-migrations
+  namespace: files
+data:
+  001_users.sql: create table users (id int);

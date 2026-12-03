@@ -1,0 +1,103 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "once.fullname" . }}
+  labels:
+    {{- include "once.labels" . | nindent 4 }}
+---
+# Checking whose token a caller sent. Kubernetes only grants this
+# cluster-wide.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "once.fullname" . }}-tokenreview
+  labels:
+    {{- include "once.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - authentication.k8s.io
+    resources:
+      - tokenreviews
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "once.fullname" . }}-tokenreview
+  labels:
+    {{- include "once.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "once.fullname" . }}-tokenreview
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "once.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# Claims (Leases) and reading the calling pod's images: in every namespace,
+# or only in .Values.namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "once.fullname" . }}
+  labels:
+    {{- include "once.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - coordination.k8s.io
+    resources:
+      - leases
+    verbs:
+      - get
+      - create
+      - update
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - create
+{{- if .Values.namespaces }}
+{{- range .Values.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "once.fullname" $ }}
+  namespace: {{ . }}
+  labels:
+    {{- include "once.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "once.fullname" $ }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "once.fullname" $ }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- else }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "once.fullname" . }}
+  labels:
+    {{- include "once.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "once.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "once.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

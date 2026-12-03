@@ -1,0 +1,4 @@
+# The image only needs the prebuilt binary.
+*
+!once-amd64
+!once-arm64

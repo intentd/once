@@ -1,0 +1,113 @@
+# Your app, with once added. Nothing else runs in the cluster: each pod keeps
+# its own claim, as a Lease in its namespace, with the small Role below.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: shop
+  namespace: default
+---
+# Everything once uses: its claims (Leases), its own pod for the version
+# (from its images), and events on the Lease for the claim's history. Only
+# in this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: once
+  namespace: default
+rules:
+  - apiGroups:
+      - coordination.k8s.io
+    resources:
+      - leases
+    verbs:
+      - get
+      - create
+      - update
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shop-once
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: once
+subjects:
+  - kind: ServiceAccount
+    name: shop
+    namespace: default
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: default
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      serviceAccountName: shop
+      initContainers:
+        # 1. Copy the once binary in, from its published image.
+        - name: once
+          image: ghcr.io/intentd/once:0.1.0
+          command:
+            - /once
+            - copy
+            - /once-bin/once
+          volumeMounts:
+            - name: once-bin
+              mountPath: /once-bin
+        # 2. Run the task through it: one pod runs it, the others wait. The
+        #    "migration" here is a line in the log and a few seconds of work;
+        #    yours would be your app's image and its migrate command.
+        - name: migrate
+          image: busybox:1.37
+          command:
+            - /once-bin/once
+            - run
+            - --name
+            - migrate
+            - --
+            - sh
+            - -c
+            - echo "migrating the shop database"; sleep 5; echo "migration finished"
+          volumeMounts:
+            - name: once-bin
+              mountPath: /once-bin
+      containers:
+        # The app: a page that says it is up.
+        - name: shop
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - mkdir -p /www && echo "shop is up" > /www/index.html && exec httpd -f -p 8080 -h /www
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+      volumes:
+        - name: once-bin
+          emptyDir: {}

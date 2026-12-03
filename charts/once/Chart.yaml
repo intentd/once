@@ -1,0 +1,9 @@
+apiVersion: v2
+name: once
+description: Run it once, however many replicas start. The optional once service, for clusters where pods can't keep their own claims; a startup task then runs once per release through it.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/intentd/once
+sources:
+  - https://github.com/intentd/once
