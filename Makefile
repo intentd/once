@@ -27,10 +27,15 @@ test:
 vet:
 	go vet ./...
 
-# Known vulnerabilities in what once calls, as Inrun checks it: the whole
-# module (there are no build tags), pinned to one govulncheck.
-vuln:
-	go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
+# vuln fails on a known vulnerability: govulncheck on the Go code, which
+# reports only what the code can reach (the standard library of the Go that
+# builds it included), and Trivy on the image, its base and binary, for a
+# CRITICAL or HIGH finding that has a fix.
+GOVULNCHECK ?= go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
+TRIVY ?= trivy
+vuln: image
+	$(GOVULNCHECK) ./...
+	$(TRIVY) image --quiet --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 $(IMAGE)
 
 fmt:
 	gofmt -w .
