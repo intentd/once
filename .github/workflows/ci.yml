@@ -36,7 +36,7 @@ jobs:
         run: make test
 
   # Known vulnerabilities in the Go code and the image, built and scanned:
-  # what a release would ship, caught before it merges.
+  # what a release would ship, caught before it merges. The only image build.
   vuln:
     name: Vulnerability check
     runs-on: ubuntu-latest
@@ -56,14 +56,3 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - name: Lint the chart
         run: helm lint charts/once
-
-  image:
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Build the image (the binary first, then copied in)
-        run: make image IMAGE=once:ci
