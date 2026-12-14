@@ -1,10 +1,11 @@
 name: CI
 
 # Code changes only: a change to the README, docs or the licence alone
-# doesn't run it.
+# doesn't run it. Pull requests test the change; main is tested once it
+# lands. Pushes to develop run through their pull request, not on their own.
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
     paths-ignore: &docs
       - '**.md'
       - 'docs/**'
@@ -13,6 +14,11 @@ on:
   pull_request:
     paths-ignore: *docs
   workflow_dispatch:
+
+# A newer push to the same branch or pull request cancels the run before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -29,6 +35,8 @@ jobs:
       - name: Test
         run: make test
 
+  # Known vulnerabilities in the Go code and the image, built and scanned:
+  # what a release would ship, caught before it merges. The only image build.
   vuln:
     name: Vulnerability check
     runs-on: ubuntu-latest
@@ -37,8 +45,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: govulncheck
-        run: make vuln
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - name: Check for known vulnerabilities
+        run: make vuln IMAGE=once:ci
 
   chart:
     runs-on: ubuntu-latest
@@ -47,14 +56,3 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - name: Lint the chart
         run: helm lint charts/once
-
-  image:
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Build the image (the binary first, then copied in)
-        run: make image IMAGE=once:ci

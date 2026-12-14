@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200" width="1200" height="1200">
+  <style>
+    text { font-family: ui-sans-serif, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+    .title { fill: #F1F5F9; font-size: 68px; font-weight: 700; }
+    .sub { fill: #94A3B8; font-size: 34px; }
+    .name { font-size: 40px; font-weight: 700; }
+    .state { font-size: 26px; font-weight: 600; }
+    .small { fill: #64748B; font-size: 26px; }
+  </style>
+
+  <rect width="1200" height="1200" fill="#0F172A"/>
+
+  <!-- Headline -->
+  <text class="title" x="100" y="190">Three replicas start.</text>
+  <text class="sub" x="100" y="250">One runs the migration. The other two wait.</text>
+
+  <!-- The once: a lock only one replica can hold -->
+  <g transform="translate(600 390)">
+    <rect x="-130" y="-34" width="260" height="68" rx="34" fill="#134E4A" stroke="#2DD4BF" stroke-width="3"/>
+    <!-- padlock -->
+    <g transform="translate(-96 -2)" fill="none" stroke="#2DD4BF" stroke-width="4" stroke-linecap="round">
+      <path d="M-9 -4 V-11 A9 9 0 0 1 9 -11 V-4"/>
+      <rect x="-14" y="-4" width="28" height="20" rx="4" fill="#2DD4BF" stroke="none"/>
+    </g>
+    <text x="-64" y="10" fill="#CCFBF1" font-size="28" font-weight="600">run it once</text>
+  </g>
+
+  <!-- Who holds it, who waits -->
+  <path d="M520 424 L250 500" stroke="#2DD4BF" stroke-width="4" fill="none"/>
+  <path d="M600 424 L600 500" stroke="#475569" stroke-width="3" stroke-dasharray="8 8" fill="none"/>
+  <path d="M680 424 L950 500" stroke="#475569" stroke-width="3" stroke-dasharray="8 8" fill="none"/>
+
+  <!-- Replica a: running the task -->
+  <g transform="translate(100 500)">
+    <rect width="300" height="300" rx="24" fill="#0F2E2B" stroke="#2DD4BF" stroke-width="4"/>
+    <text class="name" x="150" y="80" fill="#F1F5F9" text-anchor="middle">a</text>
+    <!-- progress -->
+    <rect x="40" y="140" width="220" height="16" rx="8" fill="#1E3A38"/>
+    <rect x="40" y="140" width="150" height="16" rx="8" fill="#2DD4BF"/>
+    <text class="state" x="150" y="220" fill="#5EEAD4" text-anchor="middle">running the</text>
+    <text class="state" x="150" y="256" fill="#5EEAD4" text-anchor="middle">migration</text>
+  </g>
+
+  <!-- Replicas b and c: waiting -->
+  <g transform="translate(450 500)">
+    <rect width="300" height="300" rx="24" fill="#111C2E" stroke="#475569" stroke-width="3"/>
+    <text class="name" x="150" y="80" fill="#CBD5E1" text-anchor="middle">b</text>
+    <g fill="#64748B"><circle cx="118" cy="148" r="10"/><circle cx="150" cy="148" r="10"/><circle cx="182" cy="148" r="10"/></g>
+    <text class="state" x="150" y="238" fill="#94A3B8" text-anchor="middle">waiting</text>
+  </g>
+  <g transform="translate(800 500)">
+    <rect width="300" height="300" rx="24" fill="#111C2E" stroke="#475569" stroke-width="3"/>
+    <text class="name" x="150" y="80" fill="#CBD5E1" text-anchor="middle">c</text>
+    <g fill="#64748B"><circle cx="118" cy="148" r="10"/><circle cx="150" cy="148" r="10"/><circle cx="182" cy="148" r="10"/></g>
+    <text class="state" x="150" y="238" fill="#94A3B8" text-anchor="middle">waiting</text>
+  </g>
+
+  <!-- Then all three serve -->
+  <path d="M600 840 L600 910 M586 896 L600 912 L614 896" stroke="#64748B" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(100 950)">
+    <rect width="1000" height="96" rx="20" fill="#111C2E" stroke="#334155" stroke-width="2"/>
+    <g fill="none" stroke="#2DD4BF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M260 48 l12 12 l22 -24"/>
+      <path d="M310 48 l12 12 l22 -24"/>
+      <path d="M360 48 l12 12 l22 -24"/>
+    </g>
+    <text x="422" y="60" fill="#E2E8F0" font-size="32" font-weight="600">then all three serve</text>
+  </g>
+
+  <text class="small" x="100" y="1130">a migration · seed data · a bucket · a Kafka topic</text>
+</svg>
