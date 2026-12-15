@@ -69,7 +69,7 @@ spec:
       initContainers:
         # 1. Copy the once binary in, from its published image.
         - name: once
-          image: ghcr.io/intentd/once:0.1.0
+          image: ghcr.io/intentd/once:0.1.1
           command:
             - /once
             - copy

@@ -16,7 +16,7 @@ steps:
       createNamespace: true
       values:
         image:
-          tag: 0.1.0
+          tag: 0.1.1
       wait:
         - kind: Deployment
           name: once
