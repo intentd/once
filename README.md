@@ -96,7 +96,7 @@ spec:
   serviceAccountName: my-app
   initContainers:
     - name: once
-      image: ghcr.io/intentd/once:0.1.0
+      image: ghcr.io/intentd/once:0.1.1
       command: [/once, copy, /once-bin/once]
       volumeMounts:
         - name: once-bin
@@ -139,7 +139,7 @@ spec:
   volumes:
     - name: once
       image:
-        reference: ghcr.io/intentd/once:0.1.0
+        reference: ghcr.io/intentd/once:0.1.1
 ```
 
 Your container runtime must support image volumes too; containerd on kind 1.37 does.
