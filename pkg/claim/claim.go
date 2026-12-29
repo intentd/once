@@ -49,6 +49,10 @@ type Claimant struct {
 	// backoffLimit: 0 is none. Nil is no limit, as when it isn't set. A
 	// failure and a crash (the holder stopped checking in) both count.
 	BackoffLimit *int
+	// Owner, when set, becomes the Lease's owner, so Kubernetes deletes the
+	// Lease when that object is deleted. Nil leaves the Lease's owner as it
+	// is.
+	Owner *metav1.OwnerReference
 }
 
 // Ticket is what the winner of a claim holds while it runs the work: which
@@ -178,6 +182,11 @@ func (s *Store) claim(ctx context.Context, c Claimant) (Result, error) {
 		return Result{State: Done}, nil
 	}
 	if !s.mustRun(lease, c.Key) {
+		// Done or running: nothing to take, but a Lease made without this
+		// owner gets it now.
+		if lease, err = s.adopt(ctx, lease, c.Owner); err != nil {
+			return Result{}, err
+		}
 		return s.result(lease, ""), nil
 	}
 	if s.usedUp(lease, c) {
@@ -186,6 +195,9 @@ func (s *Store) claim(ctx context.Context, c Claimant) (Result, error) {
 			l := lease.DeepCopy()
 			l.Annotations[annotationGaveUp] = "true"
 			l.Annotations[annotationState] = string(Failed)
+			if c.Owner != nil {
+				l.OwnerReferences = []metav1.OwnerReference{*c.Owner}
+			}
 			updated, err := leases.Update(ctx, l, metav1.UpdateOptions{})
 			if err != nil {
 				return Result{}, err
@@ -194,6 +206,8 @@ func (s *Store) claim(ctx context.Context, c Claimant) (Result, error) {
 				"%s %s failed %d time(s), the backoff limit's worth: no more retries until a new version, or this Lease is deleted",
 				c.Name, c.Version, attemptsOf(updated)))
 			lease = updated
+		} else if lease, err = s.adopt(ctx, lease, c.Owner); err != nil {
+			return Result{}, err
 		}
 		r := s.result(lease, "")
 		r.State, r.GaveUp = Failed, true
@@ -282,6 +296,9 @@ func (s *Store) take(lease *coordinationv1.Lease, c Claimant) (string, *coordina
 	l.Spec.LeaseDurationSeconds = &seconds
 	l.Spec.AcquireTime = &now
 	l.Spec.RenewTime = &now
+	if c.Owner != nil {
+		l.OwnerReferences = []metav1.OwnerReference{*c.Owner}
+	}
 	return token, l
 }
 
@@ -334,8 +351,20 @@ func (s *Store) finish(ctx context.Context, t Ticket, state State) error {
 }
 
 // update changes the claim t is for, if t's token is its holder's and it
-// is still running for t's version.
-func (s *Store) update(ctx context.Context, t Ticket, change func(*coordinationv1.Lease)) (*coordinationv1.Lease, error) {
+// is still running for t's version. A conflict means the Lease changed in
+// between (another pod setting its owner): it is read again.
+func (s *Store) update(ctx context.Context, t Ticket, change func(*coordinationv1.Lease)) (updated *coordinationv1.Lease, err error) {
+	for range 5 {
+		updated, err = s.tryUpdate(ctx, t, change)
+		if !apierrors.IsConflict(err) {
+			break
+		}
+	}
+	return updated, err
+}
+
+// tryUpdate is one read and write of update.
+func (s *Store) tryUpdate(ctx context.Context, t Ticket, change func(*coordinationv1.Lease)) (*coordinationv1.Lease, error) {
 	leases := s.cs.CoordinationV1().Leases(t.Namespace)
 	lease, err := leases.Get(ctx, LeaseName(t.Name), metav1.GetOptions{})
 	if err != nil {
