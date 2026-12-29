@@ -2,9 +2,11 @@ package claim
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 )
 
 // Local is a pod keeping its own claims, as Leases in its own namespace,
@@ -23,6 +25,11 @@ type Local struct {
 	Poll time.Duration
 	// Versions works out a version from Pod, when none is given.
 	Versions PodVersions
+	// Owner, as TYPE[.GROUP]/NAME (see ParseOwner), is an object in Namespace
+	// that owns the Lease: deleting it deletes the Lease. "" sets no owner.
+	Owner string
+	// Metadata reads the owner (see Metadata); needed only with Owner.
+	Metadata metadata.Interface
 }
 
 // NewLocal is Local for the pod name in namespace (once.Pod finds both).
@@ -46,7 +53,19 @@ func (c *Local) Claim(ctx context.Context, name, version, holder string, backoff
 	if holder == "" {
 		holder = c.Pod
 	}
-	return c.Store.Claim(ctx, Claimant{Key: c.key(name, version), Holder: holder, BackoffLimit: backoffLimit})
+	claimant := Claimant{Key: c.key(name, version), Holder: holder, BackoffLimit: backoffLimit}
+	if c.Owner != "" {
+		// Before the claim, so a missing owner never leaves an unowned Lease.
+		if c.Metadata == nil {
+			return Result{}, errors.New("an owner needs Local.Metadata to read it")
+		}
+		ref, err := lookupOwner(ctx, c.Store.cs.Discovery(), c.Metadata, c.Namespace, c.Owner)
+		if err != nil {
+			return Result{}, err
+		}
+		claimant.Owner = ref
+	}
+	return c.Store.Claim(ctx, claimant)
 }
 
 // Get is where the work stands; with wait > 0 it reads again every Poll

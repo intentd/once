@@ -17,6 +17,7 @@ import (
 func runCmd() *cobra.Command {
 	var (
 		name, version, url, tokenFile, holder string
+		owner                                 string
 		versionFrom                           []string
 		backoffLimit                          int
 		noEvents                              bool
@@ -32,7 +33,8 @@ or abandoned run is claimed again.
 
 By default the pod keeps its own claim, as a Lease in its namespace: it
 needs a small Role (Leases get, create, update; Pods get), and nothing else
-runs. With --url (or ONCE_URL), the once service keeps it instead, and the
+runs. With --owner, Kubernetes deletes the Lease when that object is
+deleted; the Role then needs get on it too. With --url (or ONCE_URL), the once service keeps it instead, and the
 pod needs no permissions.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -44,6 +46,14 @@ pod needs no permissions.`,
 			}
 			if version != "" && len(versionFrom) > 0 {
 				return &usageError{"--version and --version-from both say what the version is: give one"}
+			}
+			if cmd.Flags().Changed("owner") {
+				if url != "" {
+					return &usageError{"--owner doesn't work with the once service (--url or ONCE_URL): leave one of them out"}
+				}
+				if err := claim.ParseOwner(owner); err != nil {
+					return &usageError{"--" + err.Error()}
+				}
 			}
 			if len(versionFrom) > 0 {
 				v, err := once.VersionFrom(versionFrom...)
@@ -74,6 +84,13 @@ pod needs no permissions.`,
 					return err
 				}
 				local := claim.NewLocal(cs, ttl, namespace, pod)
+				if owner != "" {
+					md, err := claim.Metadata("")
+					if err != nil {
+						return err
+					}
+					local.Owner, local.Metadata = owner, md
+				}
 				if noEvents {
 					local.Store.WithoutEvents()
 				}
@@ -102,6 +119,7 @@ pod needs no permissions.`,
 	f.StringVarP(&name, "name", "n", "", "the work's name, like migrate (required)")
 	f.StringVar(&version, "version", "", "the version it runs for, like v42 (default: worked out from this pod's images)")
 	f.BoolVar(&noEvents, "no-events", false, "write no events on the Lease, for a Role without events: create (without --url)")
+	f.StringVar(&owner, "owner", "", "an object in this namespace that owns the Lease, as TYPE[.GROUP]/NAME, like configmap/shop-env: deleting it deletes the Lease (without --url)")
 	f.IntVar(&backoffLimit, "backoff-limit", 0, "retries after a failed attempt, as a Job's backoffLimit; then every pod gives up (default: no limit)")
 	f.StringSliceVar(&versionFrom, "version-from", nil, "files or directories whose contents are the version: it runs again when they change (repeatable)")
 	f.StringVar(&url, "url", once.Env(once.EnvURL, ""), "the once service's address (default: none, the pod keeps its own claim)")

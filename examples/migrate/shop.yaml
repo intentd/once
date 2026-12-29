@@ -35,6 +35,15 @@ rules:
       - events
     verbs:
       - create
+  # For --owner deployment/shop: that one Deployment, nothing else.
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    resourceNames:
+      - shop
+    verbs:
+      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -69,7 +78,7 @@ spec:
       initContainers:
         # 1. Copy the once binary in, from its published image.
         - name: once
-          image: ghcr.io/intentd/once:0.1.1
+          image: ghcr.io/intentd/once:0.1.2
           command:
             - /once
             - copy
@@ -87,6 +96,9 @@ spec:
             - run
             - --name
             - migrate
+            # The Lease goes when this Deployment is deleted.
+            - --owner
+            - deployment/shop
             - --
             - sh
             - -c
