@@ -1,7 +1,8 @@
 # once, working: three replicas of an app start together, and their
-# migration runs once. Nothing else runs in the cluster: each pod keeps its
-# own claim. Nothing is built either: the pods use the published once image.
-# Run it with jig (github.com/intentd/jig):
+# migration runs once; delete the app, and its Lease goes too. Nothing else
+# runs in the cluster: each pod keeps its own claim. Nothing is built either:
+# the pods use the published once image. Run it with jig
+# (github.com/intentd/jig):
 #
 #   jig run examples/migrate
 name: once-migrate
@@ -19,8 +20,14 @@ steps:
         ready: true
         timeout: 180s
 
+  - name: delete the app
+    commands:
+      - run: kubectl -n default delete deployment/shop
+      - run: kubectl -n default wait --for=delete lease/once-migrate --timeout=120s
+
 checks:
   - name: all three replicas started
+    after: deploy
     resources:
       - kind: Deployment
         name: shop
@@ -28,6 +35,7 @@ checks:
         ready: true
 
   - name: the migration ran once, not three times
+    after: deploy
     kubectl:
       logs:
         - labelSelector: app=shop
@@ -37,6 +45,7 @@ checks:
           equals: "1"
 
   - name: the other two waited, then went on
+    after: deploy
     kubectl:
       logs:
         - labelSelector: app=shop
@@ -48,6 +57,7 @@ checks:
           equals: "2"
 
   - name: the claim says done
+    after: deploy
     kubectl:
       get:
         - kind: Lease

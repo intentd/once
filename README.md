@@ -21,19 +21,7 @@ Kubernetes already has both halves of this:
 
 Put them together, and **only one replica runs the task, before the app starts**. That's all `once` is: it runs no Job and creates no pod. The task runs in your app's own pod, as its init container. Nothing to install, nothing new to learn, and no change to your app's code or its image.
 
-## Why not something you already have?
-
-**A Job or a hook.** The usual fix is a one-off Job that runs before the rollout, like Argo CD's PreSync hook or Helm's `pre-upgrade` hook. That works, but:
-
-- the task then belongs to your deploy tool, not your app;
-- it doesn't run when you deploy another way (`kubectl apply`, a script, a new tool);
-- it repeats the pod's settings, its image, environment, Secrets, volumes and service account, in a second place. The two drift: a Secret added to the Deployment and not to the Job fails the migration in production.
-
-**A Job named after its files,** like `migrate-<hash of migrations/>`, from Helm or Kustomize. Kubernetes allows one object per name, so the same files never run twice. But you build the rest yourself: the hash in your templates, an init container that waits for the Job, a way to prune old Jobs (and no `ttlSecondsAfterFinished`, or a deleted Job runs again on the next sync).
-
-**Your migration tool's lock.** golang-migrate, Flyway and Liquibase take a database lock and record the steps they ran, so every replica can run `migrate up` safely. For database migrations, that's often all you need. It does nothing for other startup work: seeding, creating a bucket, registering a schema.
-
-With `once`, any task runs inside your app's own pod, with its exact settings, when it starts, however it was deployed.
+Already using a Job or a hook? See [why not something you already have](#why-not-something-you-already-have).
 
 ## How it works
 
@@ -46,6 +34,7 @@ With `once`, any task runs inside your app's own pod, with its exact settings, w
 - **A crash is handled.** The pod running the task checks in every few seconds. If it stops (it crashed), the next pod takes over.
 - **A failure is retried,** as a Job's pod would be: the next pod runs it again from the start, so, as with any retried work, it should be safe to run twice. By default there's no limit; `--backoff-limit` stops after that many retries, as a Job's `backoffLimit` does.
 - **What happened is on the Lease.** Each claim, failure, takeover and finish is an event: `kubectl describe lease once-migrate` shows the history.
+- **Gone with its owner, if you want.** With `--owner`, Kubernetes deletes the Lease when the object you name is deleted ([below](#delete-the-lease-with-its-owner)).
 
 ## Quick start
 
@@ -73,6 +62,12 @@ rules:
   - apiGroups: [""]
     resources: [events]
     verbs: [create]
+  # Optional: only with once run --owner. One rule for the object you name,
+  # here --owner configmap/my-app-env.
+  # - apiGroups: [""]
+  #   resources: [configmaps]
+  #   resourceNames: [my-app-env]
+  #   verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -96,7 +91,7 @@ spec:
   serviceAccountName: my-app
   initContainers:
     - name: once
-      image: ghcr.io/intentd/once:0.1.1
+      image: ghcr.io/intentd/once:0.1.2
       command: [/once, copy, /once-bin/once]
       volumeMounts:
         - name: once-bin
@@ -139,7 +134,7 @@ spec:
   volumes:
     - name: once
       image:
-        reference: ghcr.io/intentd/once:0.1.1
+        reference: ghcr.io/intentd/once:0.1.2
 ```
 
 Your container runtime must support image volumes too; containerd on kind 1.37 does.
@@ -161,12 +156,13 @@ See who ran it, from the Lease and its events:
 kubectl describe lease once-migrate
 ```
 
-Clean up. The Lease was made by the pods, not the file, so it goes on its own:
+Clean up:
 
 ```console
 kubectl delete -f https://raw.githubusercontent.com/intentd/once/main/examples/migrate/shop.yaml
-kubectl delete lease once-migrate
 ```
+
+The pods made the Lease, not the file, but it goes too: the example runs with `--owner deployment/shop`, so Kubernetes deletes the Lease with the Deployment.
 
 The same, checked automatically: three examples, run with [jig](https://github.com/intentd/jig) as one suite on one local cluster.
 
@@ -174,7 +170,7 @@ The same, checked automatically: three examples, run with [jig](https://github.c
 jig run examples
 ```
 
-- [`examples/migrate`](examples/migrate) starts three replicas of a small app, each running its migration through once, and checks that it ran once, not three times. [`shop.yaml`](examples/migrate/shop.yaml) is the part to copy; its Role has every rule once can use.
+- [`examples/migrate`](examples/migrate) starts three replicas of a small app, each running its migration through once, and checks that it ran once, not three times, and that the Lease goes when the Deployment does. [`shop.yaml`](examples/migrate/shop.yaml) is the part to copy; its Role has every rule once can use.
 - [`examples/version-from`](examples/version-from) ties the task to its files with `--version-from`: a restart with the same files skips it, and new files run it once more, while the image stays the same. With `--no-events` too, its Role is the smallest: Leases only.
 - [`examples/service`](examples/service) does the same with the once service: it installs the chart, and the app's pods, which have no permissions of their own, call it with `--url`.
 
@@ -183,7 +179,7 @@ Each also runs on its own: `jig run examples/migrate`.
 ## `once run`
 
 ```console
-once run --name NAME [--version VERSION | --version-from PATH] -- COMMAND [ARGS...]
+once run --name NAME [--version VERSION | --version-from PATH] [--owner TYPE/NAME] -- COMMAND [ARGS...]
 ```
 
 | Flag | Default | What it is |
@@ -191,10 +187,46 @@ once run --name NAME [--version VERSION | --version-from PATH] -- COMMAND [ARGS.
 | `--name` | | the task's name, like `migrate` or `seed` |
 | `--version` | worked out from the pod's images | the version it runs for; set it when the task shouldn't re-run with every new image |
 | `--version-from` | | files or directories whose contents are the version: the task runs again when they change, and not when only the image is rebuilt; repeat it for several |
+| `--owner` | none | an object in the same namespace that owns the Lease, like `configmap/my-app-env`: deleting it deletes the Lease ([below](#delete-the-lease-with-its-owner)); not with `--url` |
 | `--backoff-limit` | no limit | retries after a failed attempt, as a Job's `backoffLimit` (`0` is none). A failure and a crash both count. When they're used up, every pod of that version stops with a message, until a new version, or the Lease is deleted |
 | `--no-events` | | write no events on the Lease, for a Role without `events: create` |
 | `--ttl` | `30s` | how long the claim lasts without a check-in from its pod |
 | `--url` | `$ONCE_URL`, else none | the once service's address, only when you use the service (below) |
+
+## Delete the Lease with its owner
+
+By default a Lease stays until you delete it. `--owner` names an object the claim belongs to, and Kubernetes' garbage collector deletes the Lease when that object is deleted:
+
+```console
+once run --name ml-platform-seed --owner configmap/ml-platform-env -- python -m ml_platform_api.scripts.init
+```
+
+The flag is optional. The owner is written as `kubectl` writes it, `TYPE/NAME` or `TYPE.GROUP/NAME`, and can be any namespaced resource, custom ones included:
+
+| Owner | `--owner` | Its Role rule's `apiGroups`, `resources` |
+|---|---|---|
+| a ConfigMap | `configmap/ml-platform-env` or `cm/…` | `[""]`, `[configmaps]` |
+| a Deployment | `deployment/shop` or `deploy/…` | `[apps]`, `[deployments]` |
+| an Argo Rollout | `rollout.argoproj.io/shop` | `[argoproj.io]`, `[rollouts]` |
+
+The group can be left out for Kubernetes' own types; a custom resource needs it. The owner must be in the pod's namespace, and the pod's Role needs `get` on it:
+
+```yaml
+- apiGroups: [""]
+  resources: [configmaps]
+  resourceNames: [ml-platform-env]
+  verbs: [get]
+```
+
+once asks the API server's discovery what the type is, which Kubernetes lets every service account do by default, and reads only the object's metadata. A Secret can't be an owner: once never reads Secrets. Nor can a cluster-scoped object.
+
+- **A missing owner is an error.** If the type is unknown, or the object isn't there or can't be read, `once run` stops with exit code 70 and a message that names it. It doesn't run the task or create an unowned Lease.
+- **Existing Leases get the owner too.** Add `--owner` to a task that already ran: the next pod to start sets it, though it skips the task. The pods have to restart for that; changing only the command doesn't change the version, so the task doesn't run again.
+- **The latest version's owner wins.** A new version replaces the owner. A pod of an older release that skips its finished version leaves it alone.
+- **Leaving the flag out later doesn't remove the owner.** Delete the Lease, or its `ownerReferences`, to do that.
+- **The history goes with the Lease.** Once the owner is deleted, the next pod to start runs the task again. So pick an owner that lives as long as the task's result matters. Avoid a ConfigMap whose name changes with each release (Kustomize's `configMapGenerator`): pruning the old one can delete the Lease.
+- **Some clusters need one more verb.** With the `OwnerReferencesPermissionEnforcement` admission plugin (OpenShift has it on), changing the owner of an existing Lease also needs `delete` on Leases.
+- **Not with the once service.** `--owner` with `--url` or `ONCE_URL` is a usage error (exit code 2).
 
 ## Permissions
 
@@ -205,14 +237,15 @@ What each pod needs, in its own namespace only:
 | `get`, `create`, `update` | Leases (`coordination.k8s.io`) | the claim is a Lease |
 | `get` | Pods | to read its own images for the version; leave it out with `--version` or `--version-from` |
 | `create` | Events | to write the claim's history on the Lease; leave it out with `--no-events` |
+| `get` | the one object named by `--owner` | to set it as the Lease's owner; only with `--owner` |
 
 That's all:
 
 - **Nothing cluster-wide.**
 - **No Secrets.** It can't read or write any.
 - **No changes to your workloads.** It can't touch Deployments or anything else of yours.
-- **No listing or watching.** It only reads the one object it needs.
-- **No deleting.** Old claims stay as Leases until you remove them.
+- **No listing or watching objects.** It reads only the ones it needs, by name.
+- **No deleting.** Old claims stay as Leases until you remove them, or, with `--owner`, until Kubernetes does.
 
 ## Or: with the once service
 
@@ -224,7 +257,7 @@ helm install once oci://ghcr.io/intentd/charts/once --namespace once-system --cr
 
 (Or with one file: `kubectl apply -f https://raw.githubusercontent.com/intentd/once/main/deploy/once.yaml`.)
 
-Then point `once run` at it, with `--url http://once.once-system` or `ONCE_URL`. Everything else stays the same.
+Then point `once run` at it, with `--url http://once.once-system` or `ONCE_URL`. Everything else stays the same, except `--owner`, which the service doesn't support.
 
 | | Pods keep their claim (default) | The once service |
 |---|---|---|
@@ -261,6 +294,20 @@ Then the Lease, Pod and Event rights exist only in `shop` and `blog`, and the se
 | `POST /v1/claims/{name}/done` | it worked |
 | `POST /v1/claims/{name}/fail` | it failed: the next pod retries |
 | `GET /healthz` | is the service up |
+
+## Why not something you already have?
+
+**A Job or a hook.** The usual fix is a one-off Job that runs before the rollout, like Argo CD's PreSync hook or Helm's `pre-upgrade` hook. That works, but:
+
+- the task then belongs to your deploy tool, not your app;
+- it doesn't run when you deploy another way (`kubectl apply`, a script, a new tool);
+- it repeats the pod's settings, its image, environment, Secrets, volumes and service account, in a second place. The two drift: a Secret added to the Deployment and not to the Job fails the migration in production.
+
+**A Job named after its files,** like `migrate-<hash of migrations/>`, from Helm or Kustomize. Kubernetes allows one object per name, so the same files never run twice. But you build the rest yourself: the hash in your templates, an init container that waits for the Job, a way to prune old Jobs (and no `ttlSecondsAfterFinished`, or a deleted Job runs again on the next sync).
+
+**Your migration tool's lock.** golang-migrate, Flyway and Liquibase take a database lock and record the steps they ran, so every replica can run `migrate up` safely. For database migrations, that's often all you need. It does nothing for other startup work: seeding, creating a bucket, registering a schema.
+
+With `once`, any task runs inside your app's own pod, with its exact settings, when it starts, however it was deployed.
 
 ## What once is not
 
